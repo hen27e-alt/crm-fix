@@ -1,0 +1,10 @@
+node_modules/
+.env
+.env.*
+*-service-account*.json
+serviceAccount*.json
+.firebase/
+*.log
+.runtimeconfig.json
+*.pem
+*.key
