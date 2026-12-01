@@ -1,0 +1,24 @@
+{
+  "appId": "crm-scheduler",
+  "region": "europe-west1",
+  "siteUrl": "",
+  "returnPath": "/",
+  "oauthRedirectUri": "",
+  "ownerUid": "",
+  "maxPostsPerRun": 10,
+  "maxTargetsPerPost": 8,
+  "maxTextChars": 4000,
+  "leaseSeconds": 540,
+  "maxAttemptsPerTarget": 5,
+  "mediaMaxImageBytes": 8388608,
+  "mediaMaxVideoBytes": 209715200,
+  "signedUrlMinutes": 120,
+  "enforceAppCheck": false,
+  "networks": {
+    "facebook": { "enabled": true },
+    "instagram": { "enabled": true },
+    "youtube": { "enabled": true, "defaultPrivacy": "private" },
+    "tiktok": { "enabled": true, "defaultPrivacy": "SELF_ONLY" },
+    "telegram": { "enabled": true }
+  }
+}

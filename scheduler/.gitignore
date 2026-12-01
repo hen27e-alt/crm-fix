@@ -1,0 +1,6 @@
+node_modules/
+.firebaserc
+*.log
+firebase-debug.log
+functions/scheduler.config.json
+firestore-debug.log

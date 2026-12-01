@@ -1,0 +1,33 @@
+rules_version = '2';
+
+// Social media scheduler - Cloud Storage rules.
+//  * the owner uploads media only under their own path  users/{uid}/media/{file};
+//  * size and MIME limits are enforced HERE as well as in the functions (a client that lies about the
+//    content type cannot get past this, and createScheduledPost re-reads the real metadata anyway);
+//  * nobody READS from a client: the networks that fetch media get a short-lived signed URL minted by the
+//    scheduler (the Admin SDK bypasses these rules);
+//  * everything else is denied.
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /users/{uid}/media/{fileName} {
+      function isOwner() {
+        return request.auth != null && request.auth.uid == uid;
+      }
+      function isImage() {
+        return request.resource.contentType.matches('image/(jpeg|png|webp)') && request.resource.size <= 8 * 1024 * 1024;
+      }
+      function isVideo() {
+        return request.resource.contentType.matches('video/(mp4|quicktime|webm)') && request.resource.size <= 200 * 1024 * 1024;
+      }
+
+      allow read: if false;                                  // signed URLs only
+      allow create: if isOwner() && (isImage() || isVideo());
+      allow update: if false;                                // a file is never overwritten: upload a new one
+      allow delete: if isOwner();                            // the owner may clean up their own media
+    }
+
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

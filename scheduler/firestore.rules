@@ -1,0 +1,78 @@
+rules_version = '2';
+
+// Social media scheduler - Firestore security rules.
+// Principles:
+//  * default deny;
+//  * one owner: a signed-in user sees ONLY users/{uid}/... with uid == their own;
+//  * NO client writes to anything the server owns: posts' status/results/errors, accounts' tokens, logs;
+//  * tokens are not in a client-readable document at all (accountSecrets / metaPending / oauthStates
+//    have no client access whatsoever);
+//  * a post is created and cancelled through Cloud Functions (the Admin SDK bypasses these rules), so the
+//    client has no write access to posts either - that is what keeps "status" honest.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return signedIn() && request.auth.uid == uid;
+    }
+
+    match /users/{uid} {
+      // The profile document itself: owner-readable, and the client may only keep these three fields.
+      allow read: if isOwner(uid);
+      allow create: if isOwner(uid)
+        && request.resource.data.keys().hasOnly(['displayName', 'email', 'createdAt'])
+        && request.resource.data.createdAt is timestamp;
+      allow update: if isOwner(uid)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'email']);
+      allow delete: if false;
+
+      // ---- connected social accounts: owner-readable METADATA only. No token lives here. ----
+      match /accounts/{accountId} {
+        allow read: if isOwner(uid);
+        allow write: if false; // created / updated / disconnected only by the functions
+      }
+
+      // ---- the encrypted tokens: no client access at all ----
+      match /accountSecrets/{accountId} {
+        allow read, write: if false;
+      }
+
+      // ---- a Meta connection waiting for the owner to pick a page (holds page tokens) ----
+      match /metaPending/{pendingId} {
+        allow read, write: if false;
+      }
+
+      // ---- posts: owner reads; EVERY write is server-side (createScheduledPost / cancelScheduledPost) ----
+      match /posts/{postId} {
+        allow read: if isOwner(uid);
+        allow write: if false;
+      }
+
+      // ---- idempotency reservations per (post, account) ----
+      match /publishes/{key} {
+        allow read: if isOwner(uid);
+        allow write: if false;
+      }
+
+      // ---- what the scheduler did: owner reads, server writes ----
+      match /logs/{logId} {
+        allow read: if isOwner(uid);
+        allow write: if false;
+      }
+    }
+
+    // ---- one-time OAuth states: server only ----
+    match /oauthStates/{stateId} {
+      allow read, write: if false;
+    }
+
+    // ---- everything else: denied ----
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

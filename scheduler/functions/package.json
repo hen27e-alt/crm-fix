@@ -1,0 +1,25 @@
+{
+  "name": "scheduler-functions",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Social media scheduler backend: OAuth connect, scheduled publishing to Facebook Pages / Instagram / YouTube / TikTok / Telegram (Firebase Functions v2, region europe-west1)",
+  "main": "index.js",
+  "engines": {
+    "node": "22"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "test:rules": "firebase emulators:exec --only firestore,storage --project demo-scheduler --config ../firebase.json \"node --test test/rules/*.test.js\"",
+    "test:all": "npm test && npm run test:rules",
+    "serve": "firebase emulators:start --only functions,firestore",
+    "deploy": "firebase deploy --only functions,firestore:rules,firestore:indexes,storage"
+  },
+  "dependencies": {
+    "firebase-admin": "13.10.0",
+    "firebase-functions": "6.6.0"
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "5.0.2",
+    "firebase": "12.19.0"
+  }
+}
