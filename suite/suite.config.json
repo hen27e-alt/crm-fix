@@ -1,0 +1,29 @@
+{
+  "appId": "suite",
+  "region": "europe-west1",
+  "siteId": "main",
+  "siteUrl": "",
+  "ownerUid": "",
+  "timeZone": "Asia/Jerusalem",
+  "enforceAppCheck": false,
+  "allowedOrigins": [],
+  "lead": {
+    "maxFields": 12,
+    "maxFieldChars": 120,
+    "maxMessageChars": 2000,
+    "dedupeMinutes": 30,
+    "perIpPerHour": 5,
+    "perIpPerDay": 20,
+    "perSitePerHour": 60,
+    "perSitePerDay": 400
+  },
+  "metrics": {
+    "rollupDays": 3,
+    "maxRangeDays": 180,
+    "networkMetrics": false
+  },
+  "push": {
+    "maxTokensPerUser": 10,
+    "tokenStaleDays": 270
+  }
+}
