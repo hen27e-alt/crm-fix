@@ -12,7 +12,9 @@
       "qa/**",
       "club-kit/**",
       "**/.*",
-      "**/node_modules/**"
+      "**/node_modules/**",
+      "suite/**",
+      "scheduler/**"
     ],
     "rewrites": [
       {

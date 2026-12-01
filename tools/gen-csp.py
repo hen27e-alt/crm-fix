@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
 """Regenerate security headers (CSP with hashes) in vercel.json and firebase.json from index.html.
+
+FOR THE SINGLE-FILE APP REPOS ONLY (bach-flowers-site, kadur-habdolach).
+Do NOT run it in crm-fix: the CRM needs connect-src for Telegram and frame-src for
+the embedded player, and this generator would lock both out.
 Run after every change to index.html:   python3 tools/gen-csp.py
 CI check (fails on mismatch):           python3 tools/gen-csp.py --check
 No frame-ancestors on purpose: the apps are embedded by the CRM."""

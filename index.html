@@ -5,6 +5,12 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>CRM Pro</title>
 <meta name="claude:viewport-fit-sides" content="cover">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<meta name="theme-color" content="#0a0b16">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="CRM Pro">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Heebo:wght@300;400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap">
 <style>
 :root{
@@ -1546,6 +1552,7 @@ if(S.projects.length===0){
 }
 
 S.view='home';
+if('serviceWorker'in navigator&&window.isSecureContext)addEventListener('load',()=>{navigator.serviceWorker.register('sw.js').catch(()=>{});});
 try{const th=localStorage.getItem('crm_theme');if(th==='dark'||th==='light')document.documentElement.dataset.theme=th;}catch(e){}
 document.querySelectorAll('.overlay').forEach(o=>{o.setAttribute('role','dialog');o.setAttribute('aria-modal','true');const t=o.querySelector('.modal-title');if(t){if(!t.id)t.id=o.id+'-t';o.setAttribute('aria-labelledby',t.id);}});
 document.querySelectorAll('.modal-close').forEach(b=>b.setAttribute('aria-label','סגור'));
