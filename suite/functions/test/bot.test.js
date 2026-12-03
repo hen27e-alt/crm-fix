@@ -8,6 +8,7 @@ const bot = require('../src/bot');
 const { FakeFirestore, fakeHttp, SECRETS, seedSite } = require('./helpers/fakes');
 
 const NOW = 1_700_000_000_000;
+const silent = { info() {}, warn() {}, error() {} };
 const HOUR = 3600_000;
 const SEND = /api\.telegram\.org\/bot.*\/send/;
 
@@ -289,4 +290,106 @@ test('a send failure is reported, not swallowed, and the lead is still kept', as
   assert.match(r.hebrew, /ההרשאה לערוץ/);
   assert.equal(r.leadCreated, true);
   assert.equal(h.db.list('leads/').length, 1);
+});
+
+// ───────────────────────── wiring and the owner's inbox ─────────────────────────
+test('build(ctx) exports exactly the contract names, and index.js attach() picks them up', () => {
+  const db = new FakeFirestore();
+  const map = bot.build({ db, config: { siteId: 'default', ownerUid: 'owner-1' }, log: silent });
+  for (const name of ['telegramWebhook', 'whatsappWebhook', 'messengerWebhook', 'sendMessage', 'takeOver', 'listConversations']) assert.equal(typeof map[name], 'function', name);
+  assert.equal(typeof bot.build({}), 'object', 'no db -> nothing wired, no crash');
+
+  // the real attach() from index.js's own helper
+  const { attach } = require('../src/optional');
+  const target = {};
+  const r = attach({ target, id: './bot', names: ['telegramWebhook', 'whatsappWebhook', 'messengerWebhook', 'fbLeadWebhook', 'listConversations', 'sendMessage', 'takeOver'], ctx: { db, config: { siteId: 'default', ownerUid: 'owner-1' }, log: silent } });
+  assert.deepEqual(r.missing, ['fbLeadWebhook'], 'everything but Facebook Lead Ads is wired by the bot module');
+  assert.equal(r.loaded, true);
+  for (const n of r.present) assert.equal(typeof target[n], 'function');
+});
+
+test('listConversations is owner-only, newest first, and says whether the 24-hour window is open', async () => {
+  const h = harness();
+  await h.engine.handleEvent(tgEvent({ text: 'מה המחיר' }));
+  h.db.seed('conversations/whatsapp__972501234567', { channel: 'whatsapp', externalId: '972501234567', siteId: 'default', unread: 3, humanTakeover: true, name: 'נועה', lastAt: new Date(NOW + 1000), lastInboundAt: new Date(NOW - 30 * HOUR), leadId: 'pending' });
+  const out = await h.engine.listConversationsCore({ auth: { uid: 'owner-1' }, siteId: 'default' });
+  assert.equal(out.conversations.length, 2);
+  assert.equal(out.conversations[0].channel, 'whatsapp', 'ordered by lastAt desc');
+  assert.deepEqual(Object.keys(out.conversations[0]).sort(), ['channel', 'convId', 'humanTakeover', 'lastAt', 'lastInboundAt', 'leadId', 'name', 'siteId', 'unread', 'windowOpen']);
+  assert.equal(out.conversations[0].externalId, undefined, 'the phone number never leaves the server');
+  assert.equal(out.conversations[0].windowOpen, false, '30 hours since the last inbound message');
+  assert.equal(out.conversations[0].leadId, null, 'a half-written lead lock is not shown as a lead');
+  assert.equal(out.conversations[1].windowOpen, true, 'telegram has no window');
+  assert.equal(typeof out.conversations[0].lastAt, 'number', 'times go out as milliseconds');
+
+  const human = await h.engine.listConversationsCore({ auth: { uid: 'owner-1' }, siteId: 'default', humanOnly: true });
+  assert.equal(human.conversations.length, 1);
+  await assert.rejects(() => h.engine.listConversationsCore({ auth: { uid: 'nope' }, siteId: 'default' }), /בעלים|אינה שלך/);
+});
+
+test('listMessages returns the conversation in order, owner only', async () => {
+  let t = NOW;
+  const h = harness({ now: () => (t += 1000) }); // a moving clock, so the order is the real order
+  const r = await h.engine.handleEvent(tgEvent({ text: 'מה המחיר' }));
+  const out = await h.engine.listMessagesCore({ auth: { uid: 'owner-1' }, convId: r.convId });
+  assert.deepEqual(out.messages.map((m) => m.dir), ['in', 'out']);
+  assert.equal(typeof out.messages[0].at, 'number');
+  await assert.rejects(() => h.engine.listMessagesCore({ auth: null, convId: r.convId }), /להתחבר/);
+});
+
+test('times are stored as Firestore Timestamps, so metrics.js can query them by day', async () => {
+  const h = harness();
+  const r = await h.engine.handleEvent(tgEvent({ text: 'מה המחיר' }));
+  const conv = h.db.read(`conversations/${r.convId}`);
+  for (const f of ['createdAt', 'lastAt', 'lastInboundAt', 'updatedAt']) assert.ok(conv[f] instanceof Date, `conversations.${f} is a timestamp`);
+  assert.ok(msgs(h.db, r.convId)[0].at instanceof Date, 'messages.at is a timestamp');
+  // this is the query metrics.js runs for the daily rollup
+  const dayStart = new Date(Date.parse(new Date(NOW).toISOString().slice(0, 10) + 'T00:00:00Z'));
+  const dayEnd = new Date(dayStart.getTime() + 86400000);
+  const snap = await h.db.collection('conversations').where('siteId', '==', 'default').where('lastAt', '>=', dayStart).where('lastAt', '<', dayEnd).get();
+  assert.equal(snap.size, 1, 'the conversation is counted for its day');
+});
+
+// ───────────────────────── the real leads.js adapter ─────────────────────────
+test('with the real leads.js the bot goes through submitLeadCore and links the conversation', async () => {
+  const leadsModule = require('../src/leads');
+  const config = require('../src/config').loadConfig();
+  const db = new FakeFirestore();
+  seedSite(db, 'default');
+  let n = 0;
+  const net = fakeHttp([{ method: 'POST', url: SEND, reply: () => ({ json: { ok: true, result: { message_id: ++n } } }) }]);
+  const engine = bot.createEngine({ db, http: net.http, secrets: SECRETS, now: () => NOW, log: silent, leads: leadsModule, config, ownerUid: 'owner-1' });
+
+  const r = await engine.handleEvent(tgEvent({ text: 'קוראים לי דנה, 052-1234567' }));
+  assert.equal(r.leadCreated, true);
+  const lead = db.read(db.list('leads/').find((p) => p.split('/').length === 2));
+  // the phone arrives in E.164 because leads.js normalizes it - the bot does not second-guess that
+  assert.deepEqual({ source: lead.source, status: lead.status, phone: lead.phone, name: lead.name, conv: lead.conversationId }, { source: 'telegram', status: 'new', phone: '+972521234567', name: 'דנה', conv: r.convId });
+  assert.ok(lead.utm && lead.fields, 'leads.js own fields are there: this really went through submitLeadCore');
+  const leadId = db.list('leads/').find((p) => p.split('/').length === 2).split('/')[1];
+  assert.equal(db.read(`conversations/${r.convId}`).leadId, leadId, 'the conversation points at the lead');
+
+  // the same person again in a NEW conversation: leads.js dedupes by phone, and no second lead appears
+  const r2 = await engine.handleEvent({ ...tgEvent({ deliveryId: 'tg:50', text: 'דנה שוב, 0521234567' }), externalId: '66' });
+  assert.equal(db.list('leads/').filter((p) => p.split('/').length === 2).length, 1, 'leads.js dedupe held');
+  assert.ok(r2.ok);
+});
+
+test('a lead leads.js refuses releases the lock, so a later message can still become a lead', async () => {
+  const refusing = {
+    createLead: async () => {
+      const e = new Error('spam');
+      e.code = 'spam';
+      throw e;
+    },
+  };
+  const h = harness({ leads: refusing });
+  const r = await h.engine.handleEvent(tgEvent({ text: 'הטלפון שלי 0501111111' }));
+  assert.equal(r.leadCreated, false);
+  assert.equal(h.db.read(`conversations/${r.convId}`).leadId, null, 'the lock was released');
+
+  const created = [];
+  const h2 = harness({ leads: { createLead: async (l) => (created.push(l), { leadId: 'L1' }) } });
+  await h2.engine.handleEvent(tgEvent({ text: 'הטלפון שלי 0501111111' }));
+  assert.equal(created.length, 1);
 });

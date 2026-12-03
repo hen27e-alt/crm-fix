@@ -575,7 +575,7 @@ export function createStudio({ mount, api, siteId = 'default', now = () => Date.
         return `<fieldset style="border:0;padding:0;margin:0 0 8px"><legend style="font-weight:600">${esc(NETWORKS[n].label)}</legend>
           ${accs
             .map(
-              (a) => `<label class="sst-row" style="gap:6px"><input type="checkbox" name="acc" value="${esc(a.accountId)}" ${a.status === 'active' ? 'checked' : 'disabled'} style="min-width:24px;min-height:24px">
+              (a) => `<label class="sst-acc"><input type="checkbox" name="acc" value="${esc(a.accountId)}" ${a.status === 'active' ? 'checked' : 'disabled'}>
                 <span>${esc(a.displayName || a.accountId)}${a.status === 'active' ? '' : ' (מנותק)'}</span></label>`
             )
             .join('')}</fieldset>`;

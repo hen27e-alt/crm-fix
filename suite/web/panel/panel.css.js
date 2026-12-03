@@ -39,8 +39,12 @@ export const PANEL_CSS = `
 .sui-nav button[aria-current="page"]{color:var(--sui-accent-ink);background:var(--sui-info-bg)}
 .sui-nav button:hover{background:var(--sui-surface)}
 @media (min-width:900px){
-  .sui-shell{flex-direction:row;align-items:stretch}
-  .sui-side{flex:none;width:220px;border-inline-end:1px solid var(--sui-line);padding:16px 12px;display:flex;flex-direction:column;gap:6px}
+  .sui-shell{flex-direction:row;align-items:flex-start}
+  .sui-side{flex:none;width:220px;border-inline-end:1px solid var(--sui-line);padding:16px 12px;display:flex;flex-direction:column;gap:10px;
+    position:sticky;top:0;max-height:100vh;max-height:100dvh;overflow:auto}
+  .sui-side .sui-brand{flex:none;padding:4px 8px}
+  .sui-top .sui-brand{display:none}
+  .sui-top{justify-content:flex-end}
   .sui-nav{position:static;display:flex;flex-direction:column;border:0;padding:0;gap:4px;background:transparent}
   .sui-nav button{flex-direction:row;justify-content:flex-start;gap:10px;padding:0 14px;min-height:48px;font-size:.95rem}
   .sui-main{padding:20px 24px 40px}
@@ -91,6 +95,7 @@ export const PANEL_CSS = `
 .sui-kv{margin:0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 10px;font-size:.875rem}
 .sui-kv dt{color:var(--sui-muted)}
 .sui-kv dd{margin:0;overflow-wrap:anywhere}
+.sui-kv dd.sui-ltr{text-align:right}
 .sui-ltr{direction:ltr;unicode-bidi:isolate}
 .sui-actions{display:flex;gap:8px;flex-wrap:wrap}
 .sui-actions .sui-btn{flex:1 1 auto;min-width:120px}

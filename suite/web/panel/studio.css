@@ -706,3 +706,23 @@
     max-height: 240px;
   }
 }
+
+/* A whole row is the touch target for an account checkbox, not just the 24px box. */
+.sst-acc {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 6px;
+  border-radius: var(--sst-radius-sm);
+  cursor: pointer;
+}
+.sst-acc:hover {
+  background: var(--sst-surface-2);
+}
+.sst-acc input {
+  width: 22px;
+  height: 22px;
+  accent-color: var(--sst-accent);
+  flex: 0 0 auto;
+}

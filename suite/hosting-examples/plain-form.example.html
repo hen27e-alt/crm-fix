@@ -1,0 +1,36 @@
+<!--
+  EXAMPLE ONLY — a lead form with NO JavaScript at all, for a site that cannot load a module.
+  It posts application/x-www-form-urlencoded straight to the `leadForm` function, which runs the same
+  validation, honeypot, rate limit and dedupe as the widget.
+
+  Replace PROJECT_ID. `_next` must be a PATH on your own site (the function refuses a full URL), and it
+  only works when `siteUrl` is set in suite.config.json.
+  NOTE: with App Check enforced (suite.config.json → enforceAppCheck) this plain form is refused,
+  because a page with no JavaScript cannot produce an App Check token. Use the widget then.
+-->
+<form method="POST" action="https://europe-west1-PROJECT_ID.cloudfunctions.net/leadForm" accept-charset="utf-8" dir="rtl">
+  <input type="hidden" name="siteId" value="main">
+  <input type="hidden" name="source" value="form">
+  <input type="hidden" name="_next" value="/thanks">
+
+  <label for="lf-name">שם</label>
+  <input id="lf-name" name="name" type="text" autocomplete="name" maxlength="120">
+
+  <label for="lf-phone">טלפון</label>
+  <input id="lf-phone" name="phone" type="tel" autocomplete="tel" maxlength="25">
+
+  <label for="lf-email">אימייל</label>
+  <input id="lf-email" name="email" type="email" autocomplete="email" maxlength="254">
+
+  <label for="lf-message">במה נוכל לעזור?</label>
+  <textarea id="lf-message" name="message" maxlength="2000"></textarea>
+
+  <!-- the honeypot: hidden from people, and a bot that fills it is dropped silently -->
+  <div style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)" aria-hidden="true">
+    <label for="lf-hp">אל תמלאו את השדה הזה</label>
+    <input id="lf-hp" name="_hp" type="text" tabindex="-1" autocomplete="off">
+  </div>
+
+  <button type="submit">שליחה</button>
+  <p>צריך טלפון או אימייל — אחד מהם מספיק.</p>
+</form>

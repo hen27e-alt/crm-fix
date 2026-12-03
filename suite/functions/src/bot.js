@@ -632,6 +632,92 @@ function createEngine(opts = {}) {
   return { handleEvent, sendMessageCore, takeOverCore, listConversationsCore, listMessagesCore, windowOpenFor, loadSite: (siteId) => loadSite(db, siteId), plan, claim, deliver, maybeCaptureLead, takeModelQuota, createLead, conversationId, channels, limiter };
 }
 
+// ---- wiring for functions/index.js -------------------------------------------------------------
+/**
+ * `build(ctx)` is the shape `src/optional.js` looks for: it returns the v2 handlers under the
+ * CONTRACT.md names, so `index.js` needs no knowledge of this module beyond `attach()`.
+ *
+ *   ctx = { db, config, log }   (exactly what index.js passes today)
+ *
+ * What it wires:
+ *   telegramWebhook / whatsappWebhook / messengerWebhook   onRequest, signature-checked
+ *   sendMessage / takeOver / listConversations             onCall, owner only
+ *   webChat                                                onCall, PUBLIC with App Check - the
+ *     on-site widget. It is NOT in the contract's callable table; if you do not want it, delete the
+ *     `webChat` line here and `web/widgets/chat.js`. Nothing else depends on it.
+ *
+ * `fbLeadWebhook` is deliberately NOT here: Facebook Lead Ads is lead intake, not a messaging
+ * channel, and `leads.js` owns that path. `attach()` will keep reporting it as not wired.
+ */
+function build(ctx = {}) {
+  const db = ctx.db;
+  if (!db) return {};
+  let onCall;
+  let onRequest;
+  try {
+    ({ onCall, onRequest } = require('firebase-functions/v2/https'));
+  } catch (_) {
+    return {}; // outside the Functions runtime (unit tests): nothing to wire
+  }
+  const config = ctx.config && typeof ctx.config === 'object' ? ctx.config : {};
+  const log = ctx.log || defaultLog();
+  const secrets = channelsRegistry.secretHandles();
+  const leadsModule = ctx.leads || safeRequire('./leads');
+  const pushModule = ctx.push || safeRequire('./push');
+
+  /** Owner notification for a new message / takeover / lead, through push.js when it is there. */
+  const notifyOwner = async ({ kind, siteId }) => {
+    if (!pushModule || typeof pushModule.notify !== 'function' || !config.ownerUid) return;
+    const messaging = ctx.messaging || safeMessaging();
+    if (!messaging) return;
+    await pushModule.notify({ db, messaging, uid: config.ownerUid, kind: kind === 'lead' ? 'newLead' : 'newMessage', payload: { siteId, source: 'chat' }, config, log });
+  };
+
+  const engine = createEngine({
+    db,
+    log,
+    config,
+    leads: leadsModule,
+    notifyOwner,
+    ownerUid: config.ownerUid || '',
+    defaultSiteId: config.siteId || 'default',
+    leadHashSalt: ctx.leadHashSalt || '',
+  });
+  const hooks = require('./webhooks').createWebhooks({ engine, db, log, siteId: config.siteId || '' });
+
+  const reqOpts = { secrets, cors: false, maxInstances: 10 };
+  const callOpts = { secrets, enforceAppCheck: false };
+  const call = (fn) => async (request) => fn({ auth: request.auth, ...(request.data && typeof request.data === 'object' ? request.data : {}) });
+
+  return {
+    telegramWebhook: onRequest(reqOpts, hooks.telegram),
+    whatsappWebhook: onRequest(reqOpts, hooks.whatsapp),
+    messengerWebhook: onRequest(reqOpts, hooks.messenger),
+    sendMessage: onCall(callOpts, call(engine.sendMessageCore)),
+    takeOver: onCall(callOpts, call(engine.takeOverCore)),
+    listConversations: onCall(callOpts, call(engine.listConversationsCore)),
+    webChat: onCall({ secrets, enforceAppCheck: config.appCheck !== false }, (request) => hooks.webChatCore(request.data, { ip: (request.rawRequest && request.rawRequest.ip) || '' })),
+    _engine: engine,
+    _hooks: hooks,
+  };
+}
+
+/** require() that tolerates a module another engineer has not landed yet. */
+function safeRequire(id) {
+  try {
+    return require(id);
+  } catch (_) {
+    return null;
+  }
+}
+function safeMessaging() {
+  try {
+    return require('firebase-admin/messaging').getMessaging();
+  } catch (_) {
+    return null;
+  }
+}
+
 // ---- the optional model fallback ---------------------------------------------------------------
 /**
  * OFF unless the owner sets `sites/{siteId}.bot.aiEnabled = true` AND the secret `BOT_MODEL_API_KEY`
@@ -685,6 +771,7 @@ async function claudeReply({ site, text, http, secrets, log }) {
 }
 
 module.exports = {
+  build,
   createEngine,
   loadSite,
   normalizeHe,
