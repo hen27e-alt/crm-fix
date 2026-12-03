@@ -292,54 +292,108 @@
 
 ## 12. חיבור ב-`functions/index.js` (לא קובץ שלי)
 
+**אין מה לעשות.** `functions/index.js` כבר קורא ל-`attach({ id: './src/bot', names: [...] })`, ו-
+`src/bot.js` מייצא `build(ctx)` בדיוק בצורה שה-`attach` מחפש. ברגע שהקובץ קיים, הפונקציות האלה
+נרשמות לבד, בשמות של CONTRACT.md:
+
+| שם | סוג | מי |
+|---|---|---|
+| `telegramWebhook` | `onRequest` | טלגרם (בדיקת כותרת הסוד) |
+| `whatsappWebhook` | `onRequest` | Meta (בדיקת חתימה) |
+| `messengerWebhook` | `onRequest` | Meta (בדיקת חתימה) |
+| `sendMessage` | `onCall` | הבעלים — מענה אנושי |
+| `takeOver` | `onCall` | הבעלים — לקיחת שיחה / החזרה לבוט |
+| `listConversations` | `onCall` | הבעלים — תיבת הדואר (וגם `listMessagesCore` למי שרוצה) |
+| `webChat` | `onCall` | **ציבורי עם App Check** — הצ׳אט באתר. אינו בחוזה (סעיף 6) |
+
+`build(ctx)` מקבל את מה ש-`index.js` מעביר (`{ db, config, log }`), מצהיר על **כל** הסודות של
+הערוצים (`channels.secretHandles()`), מחבר את `push.notify` להתראות לבעלים, ומשתמש ב-`leads.js` אם
+הוא קיים. `ownerUid` ו-`siteId` נלקחים מ-`suite.config.json`.
+
+**`fbLeadWebhook` לא נרשם כאן בכוונה** — Facebook Lead Ads זה קליטת לידים ולא ערוץ הודעות, והוא שייך
+ל-`leads.js`. `attach()` ימשיך לדווח עליו כ"לא מחובר", וזה נכון.
+
+מי שמעדיף לחבר ידנית:
+
 ```js
-const { onCall, onRequest } = require('firebase-functions/v2/https');
-const channels = require('./src/channels');
 const { createEngine } = require('./src/bot');
 const { createWebhooks } = require('./src/webhooks');
+const channels = require('./src/channels');
 
-const engine = createEngine({ db, ownerUid: OWNER_UID, notifyOwner: push.notifyOwner, leads });
+const engine = createEngine({ db, config, leads, ownerUid: config.ownerUid, notifyOwner });
 const hooks = createWebhooks({ engine, db });
-const SECRETS = channels.secretHandles();           // כל הסודות של כל הערוצים
-
-exports.telegramWebhook  = onRequest({ secrets: SECRETS }, hooks.telegram);
-exports.whatsappWebhook  = onRequest({ secrets: SECRETS }, hooks.whatsapp);
-exports.messengerWebhook = onRequest({ secrets: SECRETS }, hooks.messenger);
-exports.sendMessage = onCall({ secrets: SECRETS }, (req) => engine.sendMessageCore({ auth: req.auth, ...req.data }));
-exports.takeOver    = onCall({ secrets: SECRETS }, (req) => engine.takeOverCore({ auth: req.auth, ...req.data }));
-// אופציונלי (אינו בחוזה): exports.webChat = onCall({ secrets: SECRETS, enforceAppCheck: true }, (req) => hooks.webChatCore(req.data, { ip: req.rawRequest?.ip }));
+exports.telegramWebhook = onRequest({ secrets: channels.secretHandles() }, hooks.telegram);
+exports.sendMessage = onCall({ secrets: channels.secretHandles() }, (r) => engine.sendMessageCore({ auth: r.auth, ...r.data }));
 ```
 
 `onRequest` חייב להעביר את **הגוף הגולמי** — ב-firebase-functions v2 הוא זמין כ-`req.rawBody`, וזה מה
 שאימות החתימה של Meta משתמש בו. גוף שעבר פירוק והרכבה מחדש **לא** ייתן את אותו HMAC.
 
----
+### זמנים: Timestamp, לא מספר
+
+כל שדה זמן ב-`conversations` וב-`messages` נשמר כ-**Firestore Timestamp** (`createdAt`, `lastAt`,
+`lastInboundAt`, `updatedAt`, `takeoverAt`, `messages.at`) — כמו ב-`leads.js`. זה לא קוסמטי:
+`metrics.js` סופר שיחות ביום עם
+`where('lastAt','>=',dayStart).where('lastAt','<',dayEnd)` מול אובייקטי `Date`, ושדה מספרי **לא היה
+מתאים לשאילתה הזו** והמדד היה יוצא 0. כל קריאה חזרה עוברת דרך `toMillis()`, ומה שיוצא ל-callable
+חוזר כמילישניות.
+
+### מה אני צריך מ-`leads.js`
+
+הבוט לא כותב ליד בעצמו אם יש דרך טובה יותר. סדר העדיפויות בקוד (`bot.js` → `createLead`):
+
+1. **`leads.createLead({source, siteId, name?, phone?, email?, message?, conversationId}) -> {leadId}`**
+   — זה מה שהייתי רוצה. לא קיים כרגע.
+2. **`leads.submitLeadCore`** — קיים, וזה מה שהבוט משתמש בו עכשיו. הוא גם מנרמל טלפון ל-E.164, מסנן
+   ספאם ועושה dedupe לפי (אתר + טלפון/מייל), וזה רצוי גם לליד מצ׳אט.
+   **הבעיה היחידה:** הוא כותב `conversationId: null` תמיד ומתעלם מהשדה שנשלח לו. לכן הבוט מוסיף
+   אחריו `set({conversationId}, {merge:true})` — הכתיבה **היחידה** שלי ל-`leads/`.
+   בקשה: לשמור את `data.conversationId` (או להוסיף את `createLead`), ואז אוציא את הכתיבה הזו.
+3. אם אין אף אחד מהם — הבוט כותב `leads/{id}` בעצמו במבנה של החוזה (בדיוק אותם שדות).
+
+בכל הדרכים: **ליד אחד לכל שיחה.** `conversations/{convId}.leadId` הוא המנעול, והוא משוחרר אם
+`leads.js` דחה את הליד (ספאם, מגבלת קצב), כדי שהודעה טובה יותר באותה שיחה עוד תוכל להפוך לליד.
+`onCreated` לא מועבר ל-`submitLeadCore`, כדי שלא תישלח התראה כפולה — הבוט שולח אחת בעצמו.
 
 ## 13. בדיקות
 
 ```bash
-cd suite/functions && node --test test/*.test.js
+cd suite/functions && npm test          # כל הערכה: 193 בדיקות, 193 עוברות
+cd suite/functions && node --test test/channels.test.js test/bot.test.js test/webhooks.test.js
 ```
 
-57 בדיקות, בלי רשת: כל קריאת HTTP נענית על ידי `fakeHttp`, שזורק שגיאה על כל כתובת שבדיקה לא הכריזה
-עליה — כך שבדיקה שבטעות פונה לטלגרם או ל-Meta **נכשלת, לא שולחת**. מה מכוסה:
+**63 בדיקות הן של הבוט** (ערוצים 23, מנוע 28, webhooks 12), והן חלק מ-193 הבדיקות של הערכה כולה.
+אין בהן רשת: כל קריאת HTTP נענית על ידי `fakeHttp`, שזורק שגיאה על כל כתובת שבדיקה לא הכריזה עליה —
+כך שבדיקה שבטעות פונה לטלגרם או ל-Meta **נכשלת, לא שולחת**. מה מכוסה:
 
 | מה | איפה |
 |---|---|
-| אימות חתימה עובר ונכשל, לכל ערוץ | `channels.test.js`, `webhooks.test.js` |
-| מסירה חוזרת (גם שתי מסירות במקביל) | `bot.test.js` |
-| חלון 24 השעות, ודרישת תבנית | `channels.test.js` |
+| אימות חתימה עובר ונכשל, לכל ערוץ (כולל חתימה על גוף שנסרל מחדש) | `channels.test.js`, `webhooks.test.js` |
+| מסירה חוזרת, וגם שתי מסירות במקביל | `bot.test.js` |
+| חלון 24 השעות, ודרישת תבנית מאושרת | `channels.test.js` |
 | סירוב בעברית כשערוץ לא מוגדר | `channels.test.js` |
-| התאמת עברית כולל תחיליות | `bot.test.js` |
-| לכידת ליד ומניעת כפילות | `bot.test.js` |
-| מעבר לנציג משתיק את הבוט | `bot.test.js` |
-| פיצול הודעה ארוכה | `channels.test.js` |
+| התאמת עברית כולל תחיליות ואותיות סופיות | `bot.test.js` |
+| לכידת ליד, מניעת כפילות, ושחרור המנעול כשהליד נדחה | `bot.test.js` |
+| מעבר לנציג משתיק את הבוט, והחזרה אליו | `bot.test.js` |
+| פיצול הודעה ארוכה (וכפתורים על החלק האחרון) | `channels.test.js` |
 | הגבלת קצב (שיחה וצ׳אט באתר) | `bot.test.js`, `webhooks.test.js` |
 | 200 מהיר לפני העיבוד | `webhooks.test.js` |
+| המודל כבוי כברירת מחדל, והתקרה היומית עוצרת אותו | `bot.test.js` |
+| `build(ctx)` מחבר את השמות של החוזה, דרך ה-`attach` האמיתי | `bot.test.js` |
+| המסלול האמיתי דרך `leads.js` (`submitLeadCore`) | `bot.test.js` |
 
-**אמולטור Firestore**: לא רץ בסביבה הזו (אין Java ואין הורדה של האמולטור), ולכן **אין** בדיקות
-אינטגרציה מול אמולטור. הכתיבות נבדקות מול `FakeFirestore` — אותו fake של ה-scheduler, כולל טרנזקציות
-עם זיהוי התנגשות, וזה מה שמאפשר להוכיח אידמפוטנטיות תחת מסירות במקביל.
+### בדיקות אינטגרציה מול אמולטור Firestore (6, עוברות)
+
+```bash
+cd suite/functions
+npx --yes firebase-tools@14 emulators:exec --only firestore --project demo-suite \
+  --config ../firebase.json "node --test test/integration/*.test.js"
+```
+
+דורש Java, ולכן **אינו** חלק מ-`npm test` (ש-צריך לעבוד גם בלי אמולטור). הפרויקט הוא `demo-suite` —
+לא נוגע בשרת אמיתי, וגם כאן כל שליחה לערוץ עוברת ב-HTTP מדומה. מה שרק Firestore אמיתי מוכיח:
+השדות הם Timestamp והשאילתה של `metrics.js` **מוצאת** אותם; הטרנזקציה של ה-dedupe עומדת בשתי מסירות
+מקבילות באמת; ו-`messages` / `deliveries` הן תת-אוספים אמיתיים.
 
 ### בדיקות ידניות לפני שימוש אמיתי
 
@@ -367,3 +421,7 @@ cd suite/functions && node --test test/*.test.js
   אינו ניחוש סביר (128 ביט מקריים), אבל זו לא הזדהות. אין בשיחת הצ׳אט תיק ואין נתוני מטופל.
 - **אין חתימות מרחוק, אין קבצים מהמבקר, אין תשלומים** באף ערוץ.
 - **וואטסאפ ומסנג׳ר לא ישלחו הודעה אחת עד שMeta תאשר** (סעיפים 4–5). זה לא מוסתר בממשק.
+- **`listConversations` מחזיר רשימת שדות סגורה.** `externalId` (מספר טלפון בוואטסאפ) **לא יוצא
+  מהשרת**, ו-`leadId` במצב `pending` מוחזר כ-`null` ולא כליד.
+- **הכתיבה היחידה שלי ל-`leads/`** היא הוספת `conversationId` לליד שנוצר דרך `submitLeadCore`
+  (סעיף 12). אם `leads.js` ישמור את השדה, היא תוסר.

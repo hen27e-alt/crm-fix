@@ -243,6 +243,9 @@ exports.rollupMetrics = onSchedule(
  * The other engineers' functions, by the CONTRACT.md names
  * ========================================================================== */
 
+const path = require('node:path');
 const ctx = { db, config, log };
-attach({ target: exports, id: './src/bot', names: ['telegramWebhook', 'whatsappWebhook', 'messengerWebhook', 'fbLeadWebhook', 'listConversations', 'sendMessage', 'takeOver'], ctx });
-attach({ target: exports, id: './src/content', names: ['saveContent', 'scheduleContent'], ctx });
+/** Absolute ids: src/optional.js resolves a relative id against ITS OWN folder, not this file's. */
+const srcModule = (name) => path.join(__dirname, 'src', name);
+attach({ target: exports, id: srcModule('bot'), names: ['telegramWebhook', 'whatsappWebhook', 'messengerWebhook', 'fbLeadWebhook', 'listConversations', 'sendMessage', 'takeOver'], ctx });
+attach({ target: exports, id: srcModule('content'), names: ['saveContent', 'scheduleContent'], ctx });
