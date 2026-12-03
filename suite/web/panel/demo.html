@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <title>הדגמה: טופס + לוח</title>
+  <style>
+    body{margin:0;background:#fff}
+    @media (prefers-color-scheme:dark){body{background:#17161a}}
+    #form-wrap{padding:16px;border-bottom:1px solid #dedbe2}
+  </style>
+</head>
+<body>
+  <!-- The whole loop on one page: the public form on top, the owner panel below, one mock backend.
+       This is what the Playwright test drives: submit a lead, then see it in the inbox. -->
+  <div id="form-wrap"><div id="lead-form"></div></div>
+  <div id="panel"></div>
+  <script type="module">
+    import { createPanel } from './panel.js';
+    import { createMockBackend } from './mock-backend.js';
+    import { mountLeadForm } from '../widgets/lead-form.js';
+
+    const q = new URLSearchParams(location.search);
+    const theme = q.get('theme') === 'dark' ? 'dark' : q.get('theme') === 'light' ? 'light' : '';
+    const backend = createMockBackend({ leads: [] });
+    window.__suiteMock = backend;
+
+    mountLeadForm({
+      mount: document.querySelector('#lead-form'),
+      siteId: 'main',
+      theme,
+      submit: async (payload) => {
+        backend.addLead({ name: payload.name, phone: payload.phone, email: payload.email, message: payload.message, utm: payload.utm, pageUrl: payload.pageUrl });
+        await panel.refresh();
+        return { ok: true, leadId: 'NEW', duplicate: false };
+      },
+    });
+
+    const panel = createPanel({ mount: document.querySelector('#panel'), backend, siteId: 'main', siteName: 'לוח השיווק', theme });
+    window.__suitePanel = panel;
+    await panel.start();
+  </script>
+</body>
+</html>

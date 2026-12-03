@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>טופס פניות — דוגמה</title>
+  <style>
+    body{margin:0;padding:24px 16px;background:#fff;font-family:system-ui,-apple-system,"Heebo",Arial,sans-serif}
+    @media (prefers-color-scheme:dark){body{background:#17161a;color:#f3f1f6}}
+    h1{font-size:1.1rem;max-width:520px;margin:0 auto 16px}
+  </style>
+</head>
+<body>
+  <h1>כך נראה הטופס באתר</h1>
+  <div id="lead-form"></div>
+  <script type="module">
+    /* A demo host for the lead form. `?fail=1` makes the fake server refuse, to show the error path. */
+    import { mountLeadForm } from './lead-form.js';
+    const q = new URLSearchParams(location.search);
+    window.__sent = [];
+    mountLeadForm({
+      mount: document.querySelector('#lead-form'),
+      siteId: 'main',
+      theme: q.get('theme') === 'dark' ? 'dark' : q.get('theme') === 'light' ? 'light' : '',
+      submit: async (payload) => {
+        window.__sent.push(payload);
+        await new Promise((r) => setTimeout(r, 30));
+        if (q.get('fail') === '1') throw new Error('נשלחו יותר מדי פניות מהחיבור הזה. נסו שוב בעוד שעה, או התקשרו אלינו.');
+        return { ok: true, leadId: 'MOCK1', duplicate: false };
+      },
+    });
+  </script>
+</body>
+</html>

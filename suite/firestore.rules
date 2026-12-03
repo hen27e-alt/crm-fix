@@ -1,0 +1,99 @@
+rules_version = '2';
+
+// Marketing suite — Firestore security rules (CONTRACT.md §Firestore, §אבטחה).
+//
+// Principles, in the order they matter:
+//  1. DEFAULT DENY. The last match block denies everything that is not named above it.
+//  2. ONLY THE OWNER READS leads, conversations, messages, metrics and site settings.
+//     "Owner" = a custom claim `owner: true` on the ID token, or a document owners/{uid} that only
+//     the server can create (SETUP.md §7 sets one of them; the claim is the cheaper one).
+//  3. NO CLIENT WRITES ANYWHERE. leads, conversations, content, metrics, push tokens, sites and the
+//     rate-limit counters are written by Cloud Functions only (the Admin SDK bypasses these rules).
+//     That is what keeps a lead's status, a metric and a push token honest.
+//  4. PUSH TOKENS AND THE ANTI-ABUSE DATA ARE INVISIBLE TO EVERY CLIENT, the owner included:
+//     push/{uid}/tokens, rateLimits and leadDedupe have no client access at all. A stolen ID token
+//     must not hand over the owner's devices, and the dedupe hash is derived from a visitor's phone.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    // The owner of this site. Either mechanism is enough; neither can be set from a client.
+    function isOwner() {
+      return signedIn() && (
+        request.auth.token.owner == true ||
+        exists(/databases/$(database)/documents/owners/$(request.auth.uid))
+      );
+    }
+
+    // ---- who the owner is: readable by the owner, written by nobody from a client ----
+    match /owners/{uid} {
+      allow read: if isOwner();
+      allow write: if false;
+    }
+
+    // ---- leads: the owner reads, the server writes (submitLead / updateLead) ----
+    match /leads/{leadId} {
+      allow read: if isOwner();
+      allow write: if false;
+    }
+
+    // ---- conversations and their messages: the owner reads, the bot/functions write ----
+    match /conversations/{convId} {
+      allow read: if isOwner();
+      allow write: if false;
+
+      match /messages/{msgId} {
+        allow read: if isOwner();
+        allow write: if false;
+      }
+    }
+
+    // ---- content (posts/ads): the owner reads, saveContent / scheduleContent write ----
+    match /content/{itemId} {
+      allow read: if isOwner();
+      allow write: if false;
+    }
+
+    // ---- metrics: the owner reads the daily rollups, only the rollup writes them ----
+    match /metrics/{siteId} {
+      allow read: if isOwner();
+      allow write: if false;
+
+      match /daily/{date} {
+        allow read: if isOwner();
+        allow write: if false;
+      }
+    }
+
+    // ---- site settings (name, colour, active channels, bot answers): owner reads, server writes ----
+    match /sites/{siteId} {
+      allow read: if isOwner();
+      allow write: if false;
+    }
+
+    // ---- push tokens: NO client access at all, not even the owner's own ----
+    match /push/{uid} {
+      allow read, write: if false;
+
+      match /tokens/{tokenId} {
+        allow read, write: if false;
+      }
+    }
+
+    // ---- anti-abuse state (per-IP counters, dedupe hashes): server only ----
+    match /rateLimits/{bucketId} {
+      allow read, write: if false;
+    }
+    match /leadDedupe/{hash} {
+      allow read, write: if false;
+    }
+
+    // ---- everything else: denied ----
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

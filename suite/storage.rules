@@ -1,0 +1,34 @@
+rules_version = '2';
+
+// Marketing suite — Cloud Storage rules.
+//  * the OWNER (custom claim `owner: true`) uploads content media under sites/{siteId}/media/{file};
+//  * size and MIME limits are enforced here as well as in the functions, so a client that lies about
+//    its content type still cannot get past this;
+//  * nobody READS from a client: a network that must fetch a file gets a short-lived signed URL minted
+//    by the functions (the Admin SDK bypasses these rules);
+//  * a visitor NEVER uploads. The lead form is text only — no attachments, no avatars;
+//  * everything else is denied.
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /sites/{siteId}/media/{fileName} {
+      function isOwner() {
+        return request.auth != null && request.auth.token.owner == true;
+      }
+      function isImage() {
+        return request.resource.contentType.matches('image/(jpeg|png|webp)') && request.resource.size <= 8 * 1024 * 1024;
+      }
+      function isVideo() {
+        return request.resource.contentType.matches('video/(mp4|quicktime|webm)') && request.resource.size <= 200 * 1024 * 1024;
+      }
+
+      allow read: if false;                                   // signed URLs only
+      allow create: if isOwner() && (isImage() || isVideo());
+      allow update: if false;                                 // never overwrite: upload a new file
+      allow delete: if isOwner();
+    }
+
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

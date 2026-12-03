@@ -8,3 +8,6 @@ serviceAccount*.json
 .runtimeconfig.json
 *.pem
 *.key
+*-debug.log
+firestore-debug.log
+ui-debug.log

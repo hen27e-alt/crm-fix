@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>אולפן תוכן — מוק</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="stylesheet" href="studio.css" />
+    <style>
+      body {
+        margin: 0;
+        background: #f6f7f9;
+        font-family: 'Heebo', system-ui, sans-serif;
+      }
+      @media (prefers-color-scheme: dark) {
+        body:not([data-theme='light']) {
+          background: #0e1117;
+        }
+      }
+      body[data-theme='dark'] {
+        background: #0e1117;
+      }
+    </style>
+  </head>
+  <body>
+    <!--
+      A stand-alone harness for the studio: the same panel code, with an in-memory backend that
+      enforces the same rules the callables do (approval gate, state machine, scheduler hand-off).
+      Used by the Playwright tests and for looking at the thing by hand. No Firebase, no network.
+      ?theme=dark  forces dark, ?seed=0 starts empty.
+    -->
+    <main id="studio"></main>
+    <script type="module">
+      import { createStudio } from './studio.js';
+      import { checkTargets } from './studio-networks.js';
+
+      const params = new URLSearchParams(location.search);
+      const theme = params.get('theme');
+      if (theme) document.body.dataset.theme = theme;
+
+      const NOW = Date.parse('2026-12-01T08:00:00Z');
+      const UID = 'owner1';
+      const db = { content: new Map(), media: new Map() };
+      let n = 0;
+      const err = (m) => {
+        throw new Error(m);
+      };
+
+      /** A 1080x1350 jpeg-ish placeholder drawn on a canvas, so the library has something real. */
+      function seedImage(name, w, h, from, to) {
+        const c = document.createElement('canvas');
+        c.width = w;
+        c.height = h;
+        const ctx = c.getContext('2d');
+        const g = ctx.createLinearGradient(0, 0, w, h);
+        g.addColorStop(0, from);
+        g.addColorStop(1, to);
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, w, h);
+        ctx.fillStyle = 'rgba(255,255,255,0.75)';
+        ctx.font = `600 ${Math.round(w / 12)}px 'Heebo', sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.fillText('דוגמה', w / 2, h / 2);
+        const path = `users/${UID}/media/${name}`;
+        db.media.set(path, {
+          mediaId: name,
+          path,
+          name,
+          kind: 'image',
+          contentType: 'image/png',
+          size: 240000,
+          width: w,
+          height: h,
+          aspect: w === h ? '1:1' : w / h > 1 ? '16:9' : h / w > 1.6 ? '9:16' : '4:5',
+          url: c.toDataURL('image/png'),
+          createdAt: NOW,
+        });
+      }
+
+      if (params.get('seed') !== '0') {
+        seedImage('square.png', 540, 540, '#2f6df6', '#7f9cff');
+        seedImage('portrait.png', 540, 675, '#0f7b4f', '#5fd39b');
+        seedImage('story.png', 405, 720, '#8a3ffc', '#ff7eb6');
+        db.media.set(`users/${UID}/media/clip.mp4`, { mediaId: 'clip.mp4', path: `users/${UID}/media/clip.mp4`, name: 'clip.mp4', kind: 'video', contentType: 'video/mp4', size: 4000000, width: 1080, height: 1920, aspect: '9:16', url: '', createdAt: NOW });
+        db.content.set('seed1', {
+          itemId: 'seed1',
+          kind: 'post',
+          siteId: 'bach',
+          title: 'פוסט שתוזמן',
+          body: 'פוסט לדוגמה שכבר תוזמן, כדי שלוח השנה לא יהיה ריק.',
+          networks: ['telegram'],
+          variants: {},
+          media: [],
+          status: 'scheduled',
+          ownerUid: UID,
+          scheduledAt: NOW + 3 * 24 * 3600 * 1000,
+          scheduledPostId: 'p-seed',
+          scheduledPosts: [{ network: 'telegram', postId: 'p-seed', accountIds: ['telegram-1'] }],
+          createdAt: NOW,
+          updatedAt: NOW,
+        });
+      }
+
+      const accounts = [
+        { accountId: 'facebook-1', network: 'facebook', displayName: 'עמוד הקליניקה', status: 'active' },
+        { accountId: 'instagram-1', network: 'instagram', displayName: 'אינסטגרם הקליניקה', status: 'active' },
+        { accountId: 'telegram-1', network: 'telegram', displayName: 'ערוץ טלגרם', status: 'active' },
+        { accountId: 'youtube-1', network: 'youtube', displayName: 'ערוץ יוטיוב', status: 'active' },
+      ];
+      const posts = [
+        {
+          postId: 'p-seed',
+          status: 'scheduled',
+          statusLabel: 'מתוזמן',
+          targets: [{ accountId: 'telegram-1', network: 'telegram', label: 'Telegram', status: 'pending', statusLabel: 'ממתין', error: '' }],
+        },
+      ];
+
+      const api = {
+        async listContent() {
+          return { items: [...db.content.values()] };
+        },
+        async listMedia() {
+          return { items: [...db.media.values()] };
+        },
+        async listAccounts() {
+          return accounts;
+        },
+        async listPosts() {
+          return posts;
+        },
+        mediaUrl(m) {
+          const item = typeof m === 'string' ? db.media.get(m) : db.media.get(m.path) || m;
+          return (item && item.url) || '';
+        },
+        async saveContent(data) {
+          const prev = data.itemId ? db.content.get(data.itemId) : null;
+          if (data.itemId && !prev) err('הפריט לא נמצא.');
+          if (prev && (prev.status === 'scheduled' || prev.status === 'published')) err('פריט מתוזמן או שפורסם אינו ניתן לעריכה. בטלו את התזמון קודם.');
+          if (!Array.isArray(data.networks) || !data.networks.length) err('בחרו לפחות רשת אחת.');
+          const media = (data.media || []).map((m) => db.media.get(m.path) || err('קובץ המדיה לא נמצא. העלו אותו מחדש.'));
+          const draft = { ...data, media };
+          if (data.status === 'approved') {
+            const problems = Object.values(checkTargets(draft, data.networks)).flatMap((r) => r.problems);
+            if (problems.length) err(problems[0]);
+          }
+          const itemId = data.itemId || `item${++n}`;
+          const doc = {
+            ...draft,
+            itemId,
+            ownerUid: UID,
+            status: data.status === 'approved' ? 'approved' : 'draft',
+            scheduledAt: null,
+            scheduledPosts: [],
+            createdAt: prev ? prev.createdAt : Date.now(),
+            updatedAt: Date.now(),
+          };
+          db.content.set(itemId, doc);
+          return doc;
+        },
+        async scheduleContent({ itemId, accountIds, scheduledAt }) {
+          const item = db.content.get(itemId) || err('הפריט לא נמצא.');
+          if (item.status !== 'approved') err('אפשר לתזמן רק פריט מאושר. אשרו אותו קודם.');
+          if (!accountIds || !accountIds.length) err('בחרו לפחות חשבון אחד לפרסום.');
+          const byNetwork = new Map();
+          for (const id of accountIds) {
+            const acc = accounts.find((a) => a.accountId === id) || err('אחד החשבונות שנבחרו אינו מחובר.');
+            if (!item.networks.includes(acc.network)) err('נבחר חשבון של רשת שאינה מסומנת בפריט.');
+            if (!byNetwork.has(acc.network)) byNetwork.set(acc.network, []);
+            byNetwork.get(acc.network).push(id);
+          }
+          for (const net of item.networks) if (!byNetwork.has(net)) err('לרשת שנבחרה אין חשבון מחובר לפרסום.');
+          const scheduledPosts = [];
+          for (const [network, ids] of byNetwork) {
+            const postId = `p${++n}`;
+            scheduledPosts.push({ network, postId, accountIds: ids });
+            posts.push({ postId, status: 'scheduled', statusLabel: 'מתוזמן', targets: ids.map((id) => ({ accountId: id, network, label: network, status: 'pending', statusLabel: 'ממתין', error: '' })) });
+          }
+          const doc = { ...item, status: 'scheduled', scheduledAt, scheduledPostId: scheduledPosts[0].postId, scheduledPosts, updatedAt: Date.now() };
+          db.content.set(itemId, doc);
+          return doc;
+        },
+        async uploadMedia(blob, { name } = {}) {
+          const url = URL.createObjectURL(blob);
+          const img = await new Promise((resolve) => {
+            const i = new Image();
+            i.onload = () => resolve(i);
+            i.onerror = () => resolve(null);
+            i.src = url;
+          });
+          const id = (name || `file${++n}`).replace(/[^A-Za-z0-9_.-]/g, '_');
+          const path = `users/${UID}/media/${id}`;
+          const doc = {
+            mediaId: id,
+            path,
+            name: id,
+            kind: String(blob.type || '').startsWith('video') ? 'video' : 'image',
+            contentType: blob.type || 'image/png',
+            size: blob.size,
+            width: img ? img.naturalWidth : 0,
+            height: img ? img.naturalHeight : 0,
+            aspect: img && img.naturalWidth === img.naturalHeight ? '1:1' : '',
+            url,
+            createdAt: Date.now(),
+          };
+          db.media.set(path, doc);
+          return doc;
+        },
+      };
+
+      window.studio = createStudio({ mount: document.getElementById('studio'), api, siteId: 'bach', now: () => NOW, theme: theme || null });
+      window.__studioReady = true;
+    </script>
+  </body>
+</html>

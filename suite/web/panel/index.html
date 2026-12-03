@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#2f6f5e">
+  <meta name="robots" content="noindex, nofollow">
+  <title>לוח השיווק</title>
+  <link rel="manifest" href="/pwa/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/pwa/icons/icon-192.png">
+  <style>
+    html,body{margin:0;padding:0;min-height:100%;background:#fff}
+    @media (prefers-color-scheme:dark){html,body{background:#17161a}}
+  </style>
+</head>
+<body>
+  <div id="panel"></div>
+  <script type="module">
+    /*
+     * The host page of the owner panel. Copy it to /panel/index.html on the site and fill in
+     * firebaseConfig (SETUP.md §10). `?mock=1` runs the panel against the in-memory backend — that is
+     * what the Playwright tests use, and it is handy for showing the panel without a project.
+     */
+    import { createPanel } from './panel.js';
+
+    const q = new URLSearchParams(location.search);
+    const theme = q.get('theme') === 'dark' ? 'dark' : q.get('theme') === 'light' ? 'light' : '';
+
+    const firebaseConfig = {
+      apiKey: 'REPLACE_ME',
+      authDomain: 'REPLACE_ME.firebaseapp.com',
+      projectId: 'REPLACE_ME',
+      appId: 'REPLACE_ME',
+      messagingSenderId: 'REPLACE_ME',
+    };
+
+    const common = { mount: document.querySelector('#panel'), siteId: q.get('siteId') || 'main', siteName: 'לוח השיווק', theme };
+    let panel;
+    if (q.get('mock') === '1') {
+      const { createMockBackend } = await import('./mock-backend.js');
+      const backend = createMockBackend({ signedIn: q.get('signedout') !== '1', denied: q.get('denied') === '1', ios: q.get('ios') === '1' });
+      window.__suiteMock = backend;
+      panel = createPanel({ ...common, backend });
+    } else {
+      panel = createPanel({
+        ...common,
+        firebaseConfig,
+        region: 'europe-west1',
+        vapidKey: 'REPLACE_ME',
+        swPath: '/firebase-messaging-sw.js',
+      });
+      // The offline shell. It lives at the site root, because a service worker only controls what is below it.
+      if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {});
+    }
+    window.__suitePanel = panel;
+    await panel.start();
+    const view = q.get('view');
+    if (view) panel.go(view);
+  </script>
+</body>
+</html>

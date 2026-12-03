@@ -166,6 +166,22 @@ function safeEqual(a, b) {
   return crypto.timingSafeEqual(ha, hb) && a.length === b.length;
 }
 const hmacHex = (secret, buf) => crypto.createHmac('sha256', secret).update(buf).digest('hex');
+/**
+ * Milliseconds from a value that may be a number, a Date or a Firestore Timestamp. The suite stores
+ * times as Timestamps (that is what `leads.js` writes and what `metrics.js` queries against), so
+ * anything read back out of Firestore goes through this before it is compared.
+ */
+function toMillis(v) {
+  if (v === null || v === undefined) return null;
+  if (typeof v === 'number') return Number.isFinite(v) ? v : null;
+  if (v instanceof Date) return v.getTime();
+  if (typeof v.toMillis === 'function') return v.toMillis();
+  if (typeof v._seconds === 'number') return v._seconds * 1000;
+  return null;
+}
+/** A stored timestamp. The admin SDK turns a Date into a Firestore Timestamp. */
+const ts = (ms) => new Date(Number(ms) || Date.now());
+
 /** Short stable pseudonym for logs. Never log a raw chat id, phone or uid. */
 const logId = (v) => (typeof v === 'string' && v ? crypto.createHash('sha256').update(v).digest('hex').slice(0, 10) : '-');
 const randomId = (bytes = 15) => crypto.randomBytes(bytes).toString('base64url').slice(0, 20);
@@ -310,6 +326,8 @@ module.exports = {
   createHttp,
   safeEqual,
   hmacHex,
+  toMillis,
+  ts,
   logId,
   randomId,
   rawBodyOf,
