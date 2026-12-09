@@ -1,6 +1,8 @@
 // CRM Pro service worker: the shell works offline; the embedded apps need the network.
-const CACHE = 'crm-pro-v1';
-const SHELL = ['./', './index.html', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png'];
+const CACHE = 'crm-pro-v2';
+const SHELL = ['./', './index.html', './manifest.webmanifest',
+  './icons/icon-152.png', './icons/icon-167.png', './icons/icon-180.png',
+  './icons/icon-192.png', './icons/icon-512.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));

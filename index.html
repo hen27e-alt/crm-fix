@@ -6,10 +6,15 @@
 <title>CRM Pro</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="apple-touch-icon" href="icons/icon-192.png">
-<meta name="theme-color" content="#0a0b16">
+<link rel="apple-touch-icon" sizes="180x180" href="icons/icon-180.png">
+<link rel="apple-touch-icon" sizes="167x167" href="icons/icon-167.png">
+<link rel="apple-touch-icon" sizes="152x152" href="icons/icon-152.png">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<meta name="theme-color" content="#f1f3fa" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0a0b16" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="CRM Pro">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Heebo:wght@300;400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap">
 <style>
@@ -1413,12 +1418,22 @@ function toast(msg,type='info'){
   setTimeout(()=>t.remove(),3200);
 }
 
+// iOS reads theme-color for the status-bar strip. The manual theme toggle can disagree
+// with the OS setting, so point both media-scoped metas at the effective theme.
+function syncThemeColor(){
+  const t=document.documentElement.dataset.theme
+    ||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');
+  const c=t==='dark'?'#0a0b16':'#f1f3fa';
+  document.querySelectorAll('meta[name="theme-color"]').forEach(m=>{m.content=c;});
+}
+
 function toggleTheme(){
   const el=document.documentElement;
   const cur=el.dataset.theme||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');
   const nx=cur==='dark'?'light':'dark';
   el.dataset.theme=nx;
   try{localStorage.setItem('crm_theme',nx);}catch(e){}
+  syncThemeColor();
 }
 
 function globalSearch(q){
@@ -1554,6 +1569,8 @@ if(S.projects.length===0){
 S.view='home';
 if('serviceWorker'in navigator&&window.isSecureContext)addEventListener('load',()=>{navigator.serviceWorker.register('sw.js').catch(()=>{});});
 try{const th=localStorage.getItem('crm_theme');if(th==='dark'||th==='light')document.documentElement.dataset.theme=th;}catch(e){}
+syncThemeColor();
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change',syncThemeColor);
 document.querySelectorAll('.overlay').forEach(o=>{o.setAttribute('role','dialog');o.setAttribute('aria-modal','true');const t=o.querySelector('.modal-title');if(t){if(!t.id)t.id=o.id+'-t';o.setAttribute('aria-labelledby',t.id);}});
 document.querySelectorAll('.modal-close').forEach(b=>b.setAttribute('aria-label','סגור'));
 document.querySelectorAll('.btn-icon[title]').forEach(b=>{if(!b.getAttribute('aria-label'))b.setAttribute('aria-label',b.title);});
