@@ -249,3 +249,6 @@ const ctx = { db, config, log };
 const srcModule = (name) => path.join(__dirname, 'src', name);
 attach({ target: exports, id: srcModule('bot'), names: ['telegramWebhook', 'whatsappWebhook', 'messengerWebhook', 'fbLeadWebhook', 'listConversations', 'sendMessage', 'takeOver'], ctx });
 attach({ target: exports, id: srcModule('content'), names: ['saveContent', 'scheduleContent'], ctx });
+
+/* ── NEXUS integration ───────────────────────────────────────────────────── */
+attach({ target: exports, id: srcModule('nexus'), names: ['nexusWebhook'], ctx });
