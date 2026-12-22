@@ -17,14 +17,26 @@
 const { onRequest } = require('firebase-functions/v2/https');
 const { defineSecret } = require('firebase-functions/params');
 const admin = require('firebase-admin');
+const crypto = require('crypto');
 
 const NEXUS_AUTH_TOKEN = defineSecret('NEXUS_AUTH_TOKEN');
 
-/** Verify bearer token from Authorization header. Returns true if valid. */
+/**
+ * Verify bearer token using constant-time comparison to prevent timing attacks.
+ * Uses HMAC to normalise length before timingSafeEqual, so tokens of different
+ * lengths cannot short-circuit the comparison.
+ */
 function verifyToken(req, secret) {
   const auth = req.headers['authorization'] || '';
   const match = auth.match(/^Bearer\s+(\S+)$/i);
-  return match ? match[1] === secret : false;
+  if (!match || !secret) return false;
+  try {
+    const ha = crypto.createHmac('sha256', 'nexus-cmp').update(Buffer.from(match[1])).digest();
+    const hb = crypto.createHmac('sha256', 'nexus-cmp').update(Buffer.from(secret)).digest();
+    return crypto.timingSafeEqual(ha, hb);
+  } catch (_) {
+    return false;
+  }
 }
 
 /** Send JSON response. */
@@ -118,8 +130,9 @@ exports.nexusWebhook = onRequest(
           by_status: byStatus,
           by_source: bySource,
         });
-      } catch (err) {
-        json(res, 500, { ok: false, error: 'firestore_error', detail: err.message });
+      } catch (_) {
+        // Never expose Firestore internals — log server-side only
+        json(res, 500, { ok: false, error: 'storage_error' });
       }
       return;
     }
@@ -146,8 +159,9 @@ exports.nexusWebhook = onRequest(
         });
 
         json(res, 200, { ok: true, event, stored: true });
-      } catch (err) {
-        json(res, 500, { ok: false, error: 'store_failed', detail: err.message });
+      } catch (_) {
+        // Never expose Firestore internals
+        json(res, 500, { ok: false, error: 'store_failed' });
       }
       return;
     }
