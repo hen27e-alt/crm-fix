@@ -58,6 +58,25 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
 
 #app{display:flex;flex-direction:column;min-height:100%;}
 
+/* ── AUTH GATE ── */
+html:not([data-auth="ok"]) #app,
+html:not([data-auth="ok"]) .bottom-nav{display:none!important;}
+#authGate{
+  position:fixed;inset:0;z-index:999;background:var(--bg);color:var(--text);
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;
+  padding:24px;text-align:center;
+}
+html[data-auth="ok"] #authGate{display:none!important;}
+.ag-brand{font-family:'Inter',sans-serif;font-size:1.4rem;font-weight:700;
+  background:linear-gradient(135deg,var(--accent),var(--accent2));
+  -webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text;}
+.ag-msg{color:var(--muted);font-size:.9rem;max-width:320px;min-height:1.2em;}
+.ag-btn{display:flex;align-items:center;gap:10px;padding:12px 22px;border-radius:10px;
+  border:1px solid var(--border-hi);background:var(--card);color:var(--text);
+  font-size:.95rem;font-weight:600;}
+.ag-btn:disabled{opacity:.6;cursor:default;}
+.ag-btn:hover:not(:disabled){border-color:var(--accent);}
+
 /* ── TOP BAR ── */
 .topbar{
   background:var(--bg);
@@ -436,7 +455,62 @@ a.btn{text-decoration:none}
 </head>
 <body>
 
+<!-- ── AUTH GATE ── -->
+<div id="authGate">
+  <div class="ag-brand">⚡ CRM Pro</div>
+  <div class="ag-msg" id="authGateMsg">בודק התחברות...</div>
+  <button class="ag-btn" id="authGateBtn" type="button">
+    <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.9 32.6 29.4 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.1 8 3l5.7-5.7C34.6 6.1 29.6 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.7-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.6 15.9 18.9 13 24 13c3.1 0 5.8 1.1 8 3l5.7-5.7C34.6 6.1 29.6 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.3 0 10.2-2 13.8-5.4l-6.4-5.4C29.3 34.9 26.8 36 24 36c-5.3 0-9.8-3.4-11.4-8.1l-6.5 5C9.6 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-1.1 3-3.3 5.5-6.1 7.1l6.4 5.4C38.6 38.1 44 32.6 44 24c0-1.3-.1-2.7-.4-3.5z"/></svg>
+    התחבר עם Google
+  </button>
+</div>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+<script>
+(function(){
+  var ALLOWED_EMAIL='hen27e@gmail.com';
+  var firebaseConfig={
+    apiKey:"AIzaSyCMMPiQQAXXo4yhM1C2uZwOisWaLwps9oU",
+    authDomain:"crm-fix-e5ef5.firebaseapp.com",
+    projectId:"crm-fix-e5ef5",
+    storageBucket:"crm-fix-e5ef5.firebasestorage.app",
+    messagingSenderId:"593702380583",
+    appId:"1:593702380583:web:e7990a57a6d86688505a02",
+    measurementId:"G-Y35X860VSE"
+  };
+  firebase.initializeApp(firebaseConfig);
+  var auth=firebase.auth();
+  var msg=document.getElementById('authGateMsg');
+  var btn=document.getElementById('authGateBtn');
 
+  function setGate(ok,text){
+    document.documentElement.dataset.auth=ok?'ok':'';
+    if(msg)msg.textContent=text||'';
+  }
+  window.authSignOut=function(){auth.signOut();};
+
+  btn.addEventListener('click',function(){
+    btn.disabled=true;
+    setGate(false,'פותח חלון התחברות...');
+    var provider=new firebase.auth.GoogleAuthProvider();
+    auth.signInWithPopup(provider).catch(function(err){
+      setGate(false,'ההתחברות נכשלה: '+(err&&err.message?err.message:'שגיאה לא ידועה'));
+      btn.disabled=false;
+    });
+  });
+
+  auth.onAuthStateChanged(function(user){
+    if(!user){setGate(false,'יש להתחבר עם חשבון Google כדי להיכנס למערכת.');btn.disabled=false;return;}
+    var email=(user.email||'').toLowerCase();
+    if(email!==ALLOWED_EMAIL){
+      setGate(false,'חשבון '+(user.email||'')+' אינו מורשה לגשת למערכת זו.');
+      auth.signOut();
+      return;
+    }
+    setGate(true,'');
+  });
+})();
+</script>
 
 <div id="app">
   <!-- TOP BAR -->
@@ -449,6 +523,7 @@ a.btn{text-decoration:none}
         <input type="text" placeholder="חיפוש..." id="gsearch" oninput="globalSearch(this.value)">
       </div>
       <button class="btn-icon" onclick="toggleTheme()" title="ערכת נושא">🌙</button>
+      <button class="btn-icon" onclick="authSignOut()" title="התנתק">🚪</button>
     </div>
   </header>
 
